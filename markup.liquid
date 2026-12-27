@@ -13,8 +13,8 @@
   .sc-eyebrow { font-size: 14px; font-weight: 500; letter-spacing: 1.5px; text-transform: uppercase; }
 
   .sc-left { flex: 0 0 600px; width: 600px; min-width: 0; height: 640px; overflow: hidden; display: flex; flex-direction: column; }
-  .wk { display: flex; flex: none; padding: 7px 0; border-top: 1px solid #d0d0d0; min-height: 63px; }
-  .wk:first-child { border-top-color: transparent; }
+  .wk { display: flex; flex: none; padding: 8px 10px 7px; min-height: 63px; }
+  .wk:nth-child(even) { background: #000; color: #fff; border-radius: 4px; }
   .wk-date { flex: none; width: 64px; padding-top: 3px; }
   .wk-dow { font-size: 13px; font-weight: 500; letter-spacing: 1.5px; text-transform: uppercase; line-height: 14px; }
   .wk-num { font-size: 24px; font-weight: 400; letter-spacing: -0.5px; line-height: 30px; }
@@ -31,6 +31,9 @@
   .wk-row--past .wk-title { font-weight: 400; }
   .wk-row .ic--sm { flex: none; margin: 0 -4px 0 0; }
   .wk-none, .wk-more { font-size: 15px; font-weight: 400; color: #6a6a6a; }
+  .wk:nth-child(even) .wk-place, .wk:nth-child(even) .wk-none, .wk:nth-child(even) .wk-more { color: #c4c4c4; }
+  .wk:nth-child(even) .wk-row--past, .wk:nth-child(even) .wk-row--past .wk-place { color: #a8a8a8; }
+  .wk:nth-child(even).wk--today .wk-num span { background: #fff; color: #000; }
 
   .sc-side { flex: 1; display: flex; flex-direction: column; min-width: 0; }
   .sc-next { flex: none; min-height: 230px; border-bottom: 1px solid #000; padding-bottom: 16px; display: flex; flex-direction: column; }
