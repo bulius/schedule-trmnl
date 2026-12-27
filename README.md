@@ -1,8 +1,8 @@
 # schedule-trmnl
 
-A daily schedule screen for [TRMNL X](https://usetrmnl.com)
+A week-at-a-glance schedule screen for [TRMNL X](https://usetrmnl.com)
 
-Connects to any standard `.ics` / iCal feed (Google Calendar, iCloud, Outlook, Canvas, etc.) and merges them into a single timeline.
+Connects to any standard `.ics` / iCal feed (Google Calendar, iCloud, Outlook, Canvas, etc.) and merges them into one list: the next seven days on the left, today's next event and deadlines on the right, and the time of the last refresh in the top right corner.
 
 <img width="2082" height="1566" alt="CleanShot 2026-10-28 at 01 16 43@2x" src="https://github.com/user-attachments/assets/9f761d9c-3e4c-4cce-805c-e537c6246d1a" />
 
@@ -56,7 +56,7 @@ Add your `.ics` calendar URLs into `config.json`:
   - **`label`**: A label for the calendar.
   - **`url`**: The URL of the calendar.
   - **`tag`**: _optional_ A short badge shown next to the title.
-  - **`"kind": "due"`**: _optional_ sends events to the **Due today** list instead of the timeline (great for Canvas assignments).
+  - **`"kind": "due"`**: _optional_ shows events as deadlines: today's go in the **Due today** list, later ones get a flag in the week list (great for Canvas assignments).
   - **`"busy": false`**: _optional_ Events on this calendar don't count as commitments so the "free for x amount of time" labels won't fill in the gap
 
 Feeds can be iCloud public links, Google Calendar secret iCal links, Canvas calendar feeds, webcal:// urls, etc.
@@ -72,7 +72,7 @@ bun install
 bun run dev
 ```
 
-Open `http://localhost:8788/preview.html`. You can drag the time slider to preview how the layout responds at different hours of the day. The Data menu switches between a demo day, a busy demo week, and your own calendars.
+Open `http://localhost:8788/preview.html`. You can drag the time slider to preview how the screen changes through the day. The Data menu switches between a demo day, a busy demo week, and your own calendars.
 
 ### 3. Deploy
 
@@ -111,10 +111,8 @@ Save the aliased URL. example: https://poop.vercel.app
 
 ---
 
-## Free time
+## The week list
 
-The timeline labels long gaps, for example "2 h 15 min free". A gap only counts as free when it sits between two commitments (meaning an event marked as "busy" unless that entire calendar source was marked as busy: false in config.json)
+The left side lists today and the next six days. When a week has more than fits, the fullest days are shortened to "+ 3 more" first and today is shortened last, starting with events that are already over.
 
-## Deadlines outside the timeline
-
-The timeline only spans the day's events. A deadline that falls before or after that range, like homework due at 11:59 PM, shows as a small marker with an arrow at the top or bottom edge instead of stretching the timeline.
+The time in the top right is when the screen last refreshed, so it is as fresh as your TRMNL refresh rate.

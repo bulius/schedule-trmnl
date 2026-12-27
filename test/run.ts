@@ -295,4 +295,32 @@ await test('Due items outside the window get an edge marker instead of disappear
   ]);
 });
 
+await test('The week list covers today and the next six days', async () => {
+  const d = await buildToday({ config, load, nowMs: at('2026-10-27T14:30:00-04:00') });
+  assert.deepEqual(d.week.map((w) => `${w.dow} ${w.num}`), ['Tue 27', 'Wed 28', 'Thu 29', 'Fri 30', 'Sat 31', 'Sun 1', 'Mon 2']);
+  assert.deepEqual(d.week.map((w) => w.today), [true, false, false, false, false, false, false]);
+  assert.deepEqual(d.week[0].rows.map((r) => [r.time, r.title, r.state]), [
+    ['11:30 AM – 12:45 PM', 'Intro to Programming', 'past'],
+    ['2:00 – 3:15 PM', 'Writing Workshop', 'now'],
+    ['5:30 – 6:20 PM', 'Calculus Discussion', 'later'],
+  ], 'what is due today stays in the Due today list');
+  assert.deepEqual(d.week[1].rows.map((r) => [r.time, r.kind, r.title, r.place, r.tag]), [
+    ['10:00 – 10:50 AM', 'event', 'Calculus Lecture', 'Room 151', ''],
+    ['6:30 – 8:00 PM', 'event', 'Dinner with friends', '', 'HOME'],
+    ['11:59 PM', 'due', 'Project 3: Recursion', 'Intro to Programming', ''],
+  ]);
+  assert.deepEqual(d.week[4].rows, []);
+  assert.ok(d.week.every((w) => w.more === ''));
+});
+
+await test('A busy week is trimmed to fit, today last', async () => {
+  const busy = parseConfig(await readFile(new URL('fixtures/busy.json', root), 'utf8'));
+  const d = await buildToday({ config: busy, load, nowMs: at('2026-10-27T11:45:00-04:00') });
+  const px = d.week.reduce((a, w) => a + Math.max(48, Math.max(1, w.rows.length + (w.more ? 1 : 0)) * 26) + 15, 0);
+  assert.ok(px <= 640, `week list is ${px}px tall`);
+  assert.ok(d.week[0].rows.length > Math.max(...d.week.slice(1).map((w) => w.rows.length)));
+  assert.ok(d.week[0].rows.every((r) => r.state !== 'past'), 'finished events are dropped first');
+  assert.equal(d.week[2].more, '+ 7 more');
+});
+
 console.log(`\n${passed} passed`);

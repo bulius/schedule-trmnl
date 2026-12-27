@@ -85,6 +85,23 @@ export interface UpNext {
   note: string;
 }
 
+export interface WeekRow {
+  time: string;
+  title: string;
+  place: string;
+  tag: string;
+  kind: 'event' | 'due';
+  state: 'past' | 'now' | 'later';
+}
+
+export interface WeekDay {
+  dow: string;
+  num: string;
+  today: boolean;
+  rows: WeekRow[];
+  more: string;
+}
+
 export interface Screen {
   weekday: string;
   date: string;
@@ -105,6 +122,7 @@ export interface Screen {
   due_groups: DueGroup[];
   due_count: number;
   all_day: { title: string; tag: string }[];
+  week: WeekDay[];
   errors: string[];
 }
 
@@ -174,6 +192,12 @@ function isCancelled(comp: ICAL.Component): boolean {
 }
 
 export function itemsForDay(text: string, src: Pick<Source, 'id'>, day: Day): Item[] {
+  return itemsForDays(text, src, [day])[0];
+}
+
+export function itemsForDays(text: string, src: Pick<Source, 'id'>, days: Day[]): Item[][] {
+  const tz = days[0].tz;
+  const last = days[days.length - 1];
   const root = new ICAL.Component(ICAL.parse(text));
   for (const vtz of root.getAllSubcomponents('vtimezone')) {
     const id = vtz.getFirstPropertyValue('tzid') as string | null;
@@ -192,8 +216,8 @@ export function itemsForDay(text: string, src: Pick<Source, 'id'>, day: Day): It
     if (m) m.relateException(ve);
   }
 
-  const out: Item[] = [];
-  const seen = new Set<string>();
+  const outs: Item[][] = days.map(() => []);
+  const seens = days.map(() => new Set<string>());
 
   const consider = (item: ICAL.Event, s: Time | null, e: Time | null, hintS?: string, hintE?: string) => {
     if (!s || isCancelled(item.component)) return;
@@ -203,21 +227,24 @@ export function itemsForDay(text: string, src: Pick<Source, 'id'>, day: Day): It
       const sy = timeYmd(s);
       let ey = e ? timeYmd(e) : null;
       if (!ey || ey <= sy) ey = addDays(sy, 1);
-      if (sy <= day.ymd && day.ymd < ey) {
-        const key = `${base.uid}|${sy}`;
-        if (!seen.has(key)) { seen.add(key); out.push({ ...base, allDay: true, start: 0, end: 0 }); }
-      }
+      const key = `${base.uid}|${sy}`;
+      days.forEach((day, i) => {
+        if (!(sy <= day.ymd && day.ymd < ey!) || seens[i].has(key)) return;
+        seens[i].add(key);
+        outs[i].push({ ...base, allDay: true, start: 0, end: 0 });
+      });
       return;
     }
-    const sm = timeToMs(s, hintS, day.tz);
-    let em = e ? timeToMs(e, hintE || hintS, day.tz) : sm;
+    const sm = timeToMs(s, hintS, tz);
+    let em = e ? timeToMs(e, hintE || hintS, tz) : sm;
     if (em < sm) em = sm;
-    const hits = sm === em ? (sm >= day.start && sm < day.end) : (sm < day.end && em > day.start);
-    if (!hits) return;
     const key = `${base.uid}|${sm}`;
-    if (seen.has(key)) return;
-    seen.add(key);
-    out.push({ ...base, allDay: false, start: sm, end: em });
+    days.forEach((day, i) => {
+      const hits = sm === em ? (sm >= day.start && sm < day.end) : (sm < day.end && em > day.start);
+      if (!hits || seens[i].has(key)) return;
+      seens[i].add(key);
+      outs[i].push({ ...base, allDay: false, start: sm, end: em });
+    });
   };
 
   for (const ev of masters.values()) {
@@ -226,10 +253,10 @@ export function itemsForDay(text: string, src: Pick<Source, 'id'>, day: Day): It
     const hintE = (ev.endDate as Time | null)?.timezone;
     if (!ev.isRecurring()) { consider(ev, ev.startDate, ev.endDate, hintS, hintE); continue; }
     const it = ev.iterator();
-    const stopYmd = addDays(day.ymd, 2);
+    const stopYmd = addDays(last.ymd, 2);
     let next: Time | null | undefined, guard = 0;
     while ((next = it.next()) && guard++ < 50000) {
-      if (next.isDate ? timeYmd(next) > stopYmd : timeToMs(next, hintS, day.tz) > day.end + DAY_MS) break;
+      if (next.isDate ? timeYmd(next) > stopYmd : timeToMs(next, hintS, tz) > last.end + DAY_MS) break;
       const det = ev.getOccurrenceDetails(next);
       consider(det.item, det.startDate, det.endDate, (det.item.startDate as Time).timezone || hintS, (det.item.endDate as Time | null)?.timezone || hintE);
     }
@@ -238,7 +265,15 @@ export function itemsForDay(text: string, src: Pick<Source, 'id'>, day: Day): It
     const ex = new ICAL.Event(ve);
     consider(ex, ex.startDate, ex.endDate, (ex.startDate as Time | null)?.timezone, (ex.endDate as Time | null)?.timezone);
   }
-  return out;
+  return outs;
+}
+
+export function weekFrom(nowMs: number, tz: string, count = 7): Day[] {
+  const d0 = inZone(nowMs, tz).startOf('day');
+  return Array.from({ length: count }, (_, i) => {
+    const d = d0.plus({ days: i });
+    return { tz, ymd: d.toISODate()!, start: d.toMillis(), end: d.plus({ days: 1 }).toMillis() };
+  });
 }
 
 function tidyDue(title: string): { title: string; course: string } {
@@ -281,7 +316,58 @@ interface Timed {
 interface Due extends DueItem { m: number }
 interface Cluster { lanes: number[]; start: number; end: number; realStart: number; realEnd: number; evs: Timed[] }
 
+const isDueItem = (src: Source, it: Item) => src.kind === 'due' && (it.allDay || it.end - it.start <= 60000 || /assignment/i.test(it.uid));
+
+const WEEK_PX = 640, WEEK_ROW_PX = 26, WEEK_DAY_MIN_PX = 48, WEEK_DAY_PAD_PX = 15;
+
+function buildWeek(days: { day: Day; items: Item[] }[], srcById: Record<string, Source>, nowMs: number, clock: Clock): WeekDay[] {
+  const all = days.map(({ day, items }, i) => {
+    const src0 = (it: Item) => srcById[it.src] || { id: it.src };
+    const rows = items.filter((it) => i > 0 || !isDueItem(src0(it), it)).map((it) => {
+      const src = src0(it);
+      const key = it.allDay ? -1 : it.start;
+      if (isDueItem(src, it)) {
+        const d = tidyDue(it.title);
+        const row: WeekRow = { time: it.allDay ? 'Due' : fmtClock(it.start, day.tz, clock), title: d.title, place: d.course, tag: '', kind: 'due', state: !it.allDay && it.start <= nowMs ? 'past' : 'later' };
+        return { key, row };
+      }
+      const time = it.allDay || (it.start <= day.start && it.end >= day.end) ? 'All day'
+        : it.start < day.start ? `until ${fmtClock(it.end, day.tz, clock)}`
+        : it.end > day.end ? `from ${fmtClock(it.start, day.tz, clock)}`
+        : fmtRange(it.start, it.end, day.tz, clock);
+      const state: WeekRow['state'] = it.allDay ? 'later' : it.end <= nowMs && it.end > it.start ? 'past' : it.start <= nowMs && nowMs < it.end ? 'now' : it.start <= nowMs ? 'past' : 'later';
+      const row: WeekRow = { time, title: it.title, place: firstLine(it.location), tag: src.tag || '', kind: 'event', state };
+      return { key, row };
+    }).sort((a, b) => a.key - b.key).map((x) => x.row);
+    return { day, rows, shown: rows.length };
+  });
+
+  const height = (d: (typeof all)[number]) => Math.max(WEEK_DAY_MIN_PX, Math.max(1, d.shown + (d.shown < d.rows.length ? 1 : 0)) * WEEK_ROW_PX) + WEEK_DAY_PAD_PX;
+  const total = () => all.reduce((a, d) => a + height(d), 0);
+  const weight = (i: number) => (i === 0 ? all[i].shown / 3 : all[i].shown);
+  while (total() > WEEK_PX) {
+    let pick = -1;
+    all.forEach((d, i) => { if (d.shown > 0 && (pick < 0 || weight(i) >= weight(pick))) pick = i; });
+    if (pick < 0) break;
+    all[pick].shown--;
+  }
+  for (const d of all) if (d.rows.length - d.shown === 1) d.shown = d.rows.length;
+
+  return all.map((d, i) => {
+    const hidden = d.rows.length - d.shown;
+    let rows = d.rows;
+    if (hidden > 0) {
+      let drop = hidden;
+      rows = rows.filter((r) => !(drop > 0 && r.state === 'past' && drop--));
+      rows = rows.slice(0, d.shown);
+    }
+    const date = DateTime.fromISO(d.day.ymd, { zone: 'utc', locale: 'en-US' });
+    return { dow: date.toFormat('ccc'), num: date.toFormat('d'), today: i === 0, rows, more: hidden > 0 ? (d.shown ? `+ ${hidden} more` : `${hidden} items`) : '' };
+  });
+}
+
 export interface BuildInput {
+  week?: { day: Day; items: Item[] }[];
   items: Item[];
   sources: Source[];
   errors?: string[];
@@ -291,7 +377,7 @@ export interface BuildInput {
   freeGapMin?: number;
 }
 
-export function buildScreen({ items, sources, errors = [], nowMs, day, clock = '12', freeGapMin = 45 }: BuildInput): Screen {
+export function buildScreen({ week, items, sources, errors = [], nowMs, day, clock = '12', freeGapMin = 45 }: BuildInput): Screen {
   const tz = day.tz;
   const srcById: Record<string, Source> = Object.fromEntries(sources.map((s) => [s.id, s]));
   const toM = (ms: number) => (ms - day.start) / 60000;
@@ -301,7 +387,7 @@ export function buildScreen({ items, sources, errors = [], nowMs, day, clock = '
   const timed: Timed[] = [], allDay: { title: string; tag: string }[] = [], due: Due[] = [];
   for (const it of items) {
     const src = srcById[it.src] || { id: it.src };
-    if (src.kind === 'due' && (it.allDay || it.end - it.start <= 60000 || /assignment/i.test(it.uid))) {
+    if (isDueItem(src, it)) {
       const d = tidyDue(it.title);
       const { kind, subject } = splitDue(d.title);
       due.push({
@@ -486,6 +572,7 @@ export function buildScreen({ items, sources, errors = [], nowMs, day, clock = '
     due_groups: groups,
     due_count: due.length,
     all_day: allDay,
+    week: buildWeek(week || [{ day, items }], srcById, nowMs, clock),
     errors,
   };
 }
@@ -505,22 +592,24 @@ export interface TodayOptions {
   tz?: string;
   freeGapMin?: number;
   load?: (s: Source) => Promise<string>;
-  itemsFor?: (s: Source, day: Day) => Promise<Item[]>;
+  itemsFor?: (s: Source, days: Day[]) => Promise<Item[][]>;
 }
 
 export async function buildToday({ config, nowMs = Date.now(), clock, tz: tzOverride, freeGapMin, load = (s) => fetchText(s.url!), itemsFor }: TodayOptions): Promise<Screen> {
   const tz = tzOverride && IANAZone.isValidZone(tzOverride) ? tzOverride : config.timezone || 'America/New_York';
   const sources = config.sources || [];
-  const day = dayFor(nowMs, tz);
+  const days = weekFrom(nowMs, tz);
+  const day = days[0];
   const errors: string[] = [];
   const results = await Promise.all(sources.map(async (s) => {
-    try { return itemsFor ? await itemsFor(s, day) : itemsForDay(await load(s), s, day); } catch (err) {
+    try { return itemsFor ? await itemsFor(s, days) : itemsForDays(await load(s), s, days); } catch (err) {
       errors.push(`${s.label || s.id}: ${err instanceof Error ? err.message : String(err)}`);
-      return [];
+      return days.map(() => [] as Item[]);
     }
   }));
   return buildScreen({
-    items: results.flat(), sources, errors, nowMs, day,
+    week: days.map((d, i) => ({ day: d, items: results.flatMap((r) => r[i]) })),
+    items: results.flatMap((r) => r[0]), sources, errors, nowMs, day,
     clock: (clock || config.clock) === '24' ? '24' : '12',
     freeGapMin: freeGapMin ?? config.free_gap_min ?? 45,
   });
