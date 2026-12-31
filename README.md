@@ -14,6 +14,8 @@ Connects to any standard `.ics` / iCal feed (Google Calendar, iCloud, Outlook, C
 
 ## Quick Setup
 
+> My own walkthrough of these steps, with the mistakes I made along the way, is in [this Notion note](https://app.notion.com/p/4471a9918a08815e90d6ed2bb0bc7e6a) (private).
+
 `git clone` this repo onto your computer or just download the zip and extract it. doesnt really matter.
 
 then `cd` into the directory and:
